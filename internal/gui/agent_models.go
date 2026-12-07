@@ -239,8 +239,25 @@ func unservedIn(opts []agent.Option, first bool, unserved func() []provider.Unse
 	if !ok || !groups && !first {
 		return nil
 	}
+	candidates := unserved()
+	if len(candidates) == 0 {
+		return nil
+	}
+	// A saved auto group's option can use auto/<model> while its candidate
+	// unavailable row uses group/<id>.
+	offeredGroups := map[string]bool{}
+	for _, o := range opts {
+		if o.Group == agent.RoutingGroups {
+			if id, ok := provider.GroupIDOf(o.Ref); ok {
+				offeredGroups[id] = true
+			}
+		}
+	}
 	var out []unservedJSON
-	for _, g := range unserved() {
+	for _, g := range candidates {
+		if id, ok := provider.GroupIDOf(g.Ref); ok && offeredGroups[id] {
+			continue
+		}
 		if slices.ContainsFunc(opts, func(o agent.Option) bool { return o.Ref == g.Ref }) {
 			continue
 		}

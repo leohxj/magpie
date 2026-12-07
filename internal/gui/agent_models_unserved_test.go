@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -78,5 +79,36 @@ func TestModelFieldSaysWhichGroupsItLacks(t *testing.T) {
 	}
 	if u := unserved("opencode")["group/open-chatgpt"]; u.Value != "magpie/group/open-chatgpt" || u.Why != provider.WhyGroupOff {
 		t.Errorf("OpenCode's Open-ChatGPT: %+v", u)
+	}
+}
+
+func TestPiModelFieldDoesNotRepeatSavedAutoGroup(t *testing.T) {
+	sandboxHome(t)
+	const model = "deepseek-v4.1-flash"
+	const public = "auto/" + model
+	const id = "auto-deepseek-v4-1-flash"
+	const stored = "group/" + id
+	for _, id := range []string{"relay-a", "relay-b"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{model}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SaveGroup(provider.Group{ID: id, Name: "Saved Flash", Members: []string{"relay-a/" + model, "relay-b/" + model}}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.Find("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := agentFields(a, a.Values())
+	if len(fields) == 0 || !slices.ContainsFunc(fields[0].Options, func(o agent.Option) bool {
+		return o.Value == "magpie/"+public && o.Ref == public && o.Group == agent.RoutingGroups
+	}) {
+		t.Fatalf("Pi's model field does not offer %q", "magpie/"+public)
+	}
+	for _, u := range fields[0].Unserved {
+		if u.Ref == stored {
+			t.Errorf("Pi offers %q but also lists %q as unavailable: %s", "magpie/"+public, u.Value, u.Why)
+		}
 	}
 }
